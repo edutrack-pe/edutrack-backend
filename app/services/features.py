@@ -1,5 +1,7 @@
 """Arma el vector de variables que espera edutrack-ml (ver ml-service/app/features.py)."""
 
+from datetime import date
+
 from sqlmodel import Session, func, select
 
 from app.models import Asistencia, Conducta, EncuestaSociofamiliar, Nota, Tarea
@@ -32,7 +34,9 @@ def construir_features(session: Session, estudiante_id: int, bimestre: int) -> d
         .order_by(Conducta.id.desc())
     ).first() or 1
 
-    tareas = list(session.exec(select(Tarea.entregada).where(Tarea.estudiante_id == estudiante_id)))
+    # Solo cuentan las tareas cuya fecha de entrega ya llegó: una tarea futura aún no es «no entregada».
+    tareas = list(session.exec(select(Tarea.entregada).where(
+        Tarea.estudiante_id == estudiante_id, Tarea.fecha_entrega <= date.today())))
     tareas_pct = sum(tareas) / len(tareas) if tareas else 1.0
 
     encuesta = session.exec(

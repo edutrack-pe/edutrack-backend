@@ -18,7 +18,8 @@ COLORES = {
 def reporte_aula_pdf(colegio: str, aula: str, filas: list[dict]) -> bytes:
     """filas: [{codigo, nombre, promedio, inasistencias, riesgo, probabilidad}]"""
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, title=f"Reporte {aula}")
+    doc = SimpleDocTemplate(buffer, pagesize=A4, title=f"Reporte bimestral {date.today().year} · {aula}",
+                            author=colegio or "EduTrack")
     estilos = getSampleStyleSheet()
 
     resumen = {r: sum(1 for f in filas if f["riesgo"] == r) for r in COLORES}
@@ -42,9 +43,24 @@ def reporte_aula_pdf(colegio: str, aula: str, filas: list[dict]) -> bytes:
             estilo += [("TEXTCOLOR", (4, i), (4, i), COLORES[f["riesgo"]]), ("FONTNAME", (4, i), (4, i), "Helvetica-Bold")]
     tabla.setStyle(TableStyle(estilo))
 
+    hoy = date.today()
+    membrete = Table(
+        [[Paragraph(f"<b>{colegio or 'Institución educativa'}</b>", estilos["Heading2"]),
+          Paragraph(f"EduTrack<br/>Alerta temprana<br/>{hoy:%d/%m/%Y}", estilos["Normal"])]],
+        colWidths=[340, 135],
+    )
+    membrete.setStyle(TableStyle([
+        ("LINEBELOW", (0, 0), (-1, 0), 1.2, colors.HexColor("#2f5d50")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+    ]))
+
     doc.build([
-        Paragraph(f"EduTrack · {colegio}", estilos["Title"]),
-        Paragraph(f"Reporte consolidado de riesgo académico · Aula {aula} · {date.today():%d/%m/%Y}", estilos["Normal"]),
+        membrete,
+        Spacer(1, 12),
+        Paragraph(f"Reporte bimestral {hoy.year} · Aula {aula}", estilos["Title"]),
+        Paragraph("Consolidado de riesgo académico por estudiante", estilos["Normal"]),
         Spacer(1, 10),
         Paragraph(
             f"Riesgo alto: <b>{resumen['rojo']}</b> · moderado: <b>{resumen['amarillo']}</b> · bajo: <b>{resumen['verde']}</b>",

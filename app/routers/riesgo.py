@@ -1,16 +1,19 @@
 """Predicción, dashboard, alertas, reportes y configuración de umbrales."""
 
 import re
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
+from sqlalchemy import Integer, cast
 from sqlmodel import Session, func, select
 
 from app.core.security import get_current_user, require_role
 from app.db import get_session
 from app.models import Alerta, Asistencia, Aula, Colegio, Estudiante, Nota, Prediccion, Rol, User
 from app.schemas import (
-    AlertaOut, ConfigRiesgoIO, DashboardOut, ModeloOut, PrediccionOut, ResultadoPrediccionAula, ResumenAula,
+    AlertaOut, ConfigRiesgoIO, DashboardOut, ModeloOut, PrediccionOut, RangoNotas, ResultadoPrediccionAula,
+    ResumenAula,
 )
 from app.services import ml_client
 from app.services.acceso import aulas_visibles, auditar, obtener_estudiante, verificar_aula
@@ -95,8 +98,33 @@ def dashboard(
     evaluados = total - sin_calcular
     niveles = {n: suma(n) for n in ("verde", "amarillo", "rojo")}
     porcentajes = {n: round(100 * v / evaluados, 1) if evaluados else 0.0 for n, v in niveles.items()}
+    ids = [est_id for est_id, _ in estudiantes]
     return DashboardOut(total_estudiantes=total, evaluados=evaluados, sin_calcular=sin_calcular,
-                        porcentajes=porcentajes, aulas=aulas, **niveles)
+                        porcentajes=porcentajes, aulas=aulas, asistencia_pct=_asistencia_pct(session, ids),
+                        distribucion_notas=_distribucion_notas(session, ids), **niveles)
+
+
+RANGOS_NOTAS = (("0–10", 0, 10.5), ("11–13", 10.5, 13.5), ("14–16", 13.5, 16.5), ("17–20", 16.5, 20.01))
+
+
+def _asistencia_pct(session: Session, ids: list[int]) -> float | None:
+    """RF-05 · Tasa de asistencia del conjunto filtrado (sesiones presentes / registradas)."""
+    if not ids:
+        return None
+    total, presentes = session.exec(
+        select(func.count(), func.sum(cast(Asistencia.presente, Integer)))
+        .where(Asistencia.estudiante_id.in_(ids))
+    ).one()
+    return round(100 * (presentes or 0) / total, 1) if total else None
+
+
+def _distribucion_notas(session: Session, ids: list[int]) -> list[RangoNotas]:
+    """RF-05 · Histograma: cuántos estudiantes tienen su promedio en cada rango de la escala vigesimal."""
+    promedios = session.exec(
+        select(func.avg(Nota.valor)).where(Nota.estudiante_id.in_(ids or [-1])).group_by(Nota.estudiante_id)
+    ).all()
+    return [RangoNotas(rango=r, estudiantes=sum(1 for p in promedios if p is not None and lo <= p < hi))
+            for r, lo, hi in RANGOS_NOTAS]
 
 
 @router.get("/alertas", response_model=list[AlertaOut], summary="RF-06 · Alertas del tutor")
@@ -175,11 +203,18 @@ def reporte_pdf(
             "promedio": float(promedio) if promedio is not None else None, "inasistencias": faltas,
             "riesgo": pred.riesgo.value if pred else None, "probabilidad": pred.probabilidad if pred else None,
         })
+    if not any(f["promedio"] is not None or f["riesgo"] for f in filas):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, MSG_PDF_SIN_DATOS)
     auditar(session, user, "exportar_pdf", f"aula:{aula.id}")
     pdf = reporte_aula_pdf(colegio.nombre if colegio else "", aula.nombre, filas)
-    archivo = re.sub(r"[^A-Za-z0-9]+", "-", aula.nombre).strip("-").lower() or str(aula.id)
+    archivo = re.sub(r"[^A-Za-z0-9]+", "_", aula.nombre).strip("_").lower() or str(aula.id)
+    nombre = f"reporte_bimestral_{date.today().year}_{archivo}.pdf"
+    # inline: el navegador muestra la vista previa; el nombre se conserva al descargar.
     return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="reporte-aula-{archivo}.pdf"'})
+                    headers={"Content-Disposition": f'inline; filename="{nombre}"'})
+
+
+MSG_PDF_SIN_DATOS = "No hay datos para generar el documento PDF"
 
 
 @router.get(

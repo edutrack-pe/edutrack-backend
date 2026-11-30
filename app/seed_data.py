@@ -17,6 +17,13 @@ APELLIDOS = ["Quispe", "Flores", "Rojas", "Huamán", "Mendoza", "Torres", "Varga
              "Chávez", "Díaz", "Gutiérrez", "Paredes", "Salazar", "Cruz", "Vega", "Ríos", "Campos"]
 CURSOS = ["Matemática", "Comunicación", "Ciencia y Tecnología", "Inglés"]
 
+# Comentario del tutor según la conducta del bimestre (RF-07). Textos neutros, sin lenguaje estigmatizante.
+OBSERVACIONES_TUTOR = {
+    1: "Participa en clase y cumple los acuerdos del aula.",
+    2: "Puede mejorar la puntualidad en la entrega de trabajos; conversaremos con la familia.",
+    3: "Acordamos acompañamiento semanal para organizar sus responsabilidades.",
+}
+
 USUARIOS = [
     ("director@edutrack.pe", "Dirección Académica", Rol.director),
     ("analista@edutrack.pe", "Analista Funcional", Rol.analista),
@@ -83,20 +90,24 @@ def poblar(session: Session, password: str, alumnos_por_aula: int = 30, seed: in
             session.add(est)
             session.flush()
 
-            for c in cursos:
+            for i, c in enumerate(cursos):
                 session.add(Nota(estudiante_id=est.id, curso_id=c.id, bimestre=1,
                                  valor=round(min(20, max(0, rng.gauss(base, 1.5))), 1)))
                 for t in range(3):
                     session.add(Tarea(estudiante_id=est.id, curso_id=c.id, titulo=f"Tarea {t + 1} de {c.nombre}",
                                       fecha_entrega=inicio_bimestre + timedelta(days=10 * (t + 1)),
                                       entregada=rng.random() > (0.5 if perfil < 0.25 else 0.1)))
+                # RF-11: una tarea próxima por curso (sin usar rng para no alterar el resto de los datos)
+                session.add(Tarea(estudiante_id=est.id, curso_id=c.id, titulo=f"Tarea 4 de {c.nombre}",
+                                  fecha_entrega=hoy + timedelta(days=1 + i % 7), entregada=False))
             prob_falta = 0.2 if perfil < 0.25 else 0.04
             for d in range(30):
                 dia = inicio_bimestre + timedelta(days=d)
                 if dia.weekday() < 5:
                     session.add(Asistencia(estudiante_id=est.id, fecha=dia, presente=rng.random() > prob_falta))
-            session.add(Conducta(estudiante_id=est.id, bimestre=1,
-                                 valor=rng.choice([2, 3]) if perfil < 0.25 and rng.random() < 0.5 else 1))
+            valor_conducta = rng.choice([2, 3]) if perfil < 0.25 and rng.random() < 0.5 else 1
+            session.add(Conducta(estudiante_id=est.id, bimestre=1, valor=valor_conducta,
+                                 observacion=OBSERVACIONES_TUTOR[valor_conducta]))
             if rng.random() < 0.8:  # 80 % de apoderados respondió la encuesta
                 session.add(EncuestaSociofamiliar(
                     estudiante_id=est.id,
