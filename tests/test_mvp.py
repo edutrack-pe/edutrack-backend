@@ -121,7 +121,10 @@ def test_permisos_de_edicion(client, login):
 
 def test_corregir_nota_y_conducta(client, login):
     docente1, docente2 = login("docente1@edutrack.pe"), login("docente2@edutrack.pe")
-    est = client.get("/api/estudiantes", headers=docente1).json()[0]
+    tutor = login("tutor1@edutrack.pe")
+    # Un estudiante del aula de tutor1 (docente1 dicta Matemática en todas las aulas). No se toma «el primero
+    # de docente1»: los nombres del seed dependen de la fecha y el orden alfabético cambia de un día a otro.
+    est = client.get("/api/estudiantes", headers=tutor).json()[0]
     notas = client.get(f"/api/notas?estudiante_id={est['id']}", headers=docente1).json()
     mate = next(n for n in notas if n["curso"] == "Matemática")
     assert client.put(f"/api/notas/{mate['id']}", headers=docente1, json={"valor": 18}).json()["valor"] == 18
@@ -132,7 +135,6 @@ def test_corregir_nota_y_conducta(client, login):
         "estudiante_id": est["id"], "curso_id": mate["curso_id"], "bimestre": mate["bimestre"], "valor": 12})
     assert duplicada.status_code == 409
 
-    tutor = login("tutor1@edutrack.pe")
     c1 = client.put("/api/conducta", headers=tutor, json={"estudiante_id": est["id"], "bimestre": 2, "valor": 2})
     c2 = client.put("/api/conducta", headers=tutor, json={"estudiante_id": est["id"], "bimestre": 2, "valor": 1,
                                                           "observacion": "Mejoró su participación"})
