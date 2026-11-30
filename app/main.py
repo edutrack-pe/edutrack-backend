@@ -12,6 +12,8 @@ from app.db import init_db
 from app.routers import academico, auth, estudiantes, riesgo, tutoria
 
 
+import utils.transport
+import utils.session
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
