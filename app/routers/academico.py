@@ -10,7 +10,7 @@ from app.models import Asistencia, Conducta, Curso, EncuestaSociofamiliar, Nota,
 from app.schemas import (
     AsistenciaIn, AsistenciaOut, ConductaIn, ConductaOut, EncuestaIn, IngestaOut, NotaIn, NotaOut, NotaUpdate,
 )
-from app.services.acceso import obtener_estudiante
+from app.services.acceso import obtener_estudiante, obtener_estudiante_editable
 from app.services.ingesta import MAX_BYTES, PLANTILLAS, importar, leer_archivo
 
 router = APIRouter(tags=["académico"])
@@ -79,7 +79,7 @@ def registrar_conducta(
     user: User = Depends(require_role(Rol.tutor, Rol.docente)),
     session: Session = Depends(get_session),
 ):
-    obtener_estudiante(session, user, data.estudiante_id)  # tutor: sus aulas · docente: aulas donde dicta
+    obtener_estudiante_editable(session, user, data.estudiante_id)  # tutor: sus aulas · docente: aulas donde dicta
     registro = session.exec(select(Conducta).where(
         Conducta.estudiante_id == data.estudiante_id, Conducta.bimestre == data.bimestre)).first()
     if registro:

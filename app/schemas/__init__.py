@@ -1,6 +1,7 @@
 """DTOs de entrada/salida de la API (contrato OpenAPI)."""
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -88,7 +89,14 @@ class NotaOut(NotaIn):
 
 
 class NotaUpdate(BaseModel):
-    valor: float = Field(ge=0, le=20)
+    valor: float | None = Field(default=None, ge=0, le=20, validate_default=True)
+
+    @field_validator("valor", mode="before")
+    @classmethod
+    def _obligatorio(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            raise ValueError("El campo Promedio Bimestral es obligatorio")
+        return v
 
 
 class CursoOut(BaseModel):
@@ -179,6 +187,11 @@ class ResumenAula(BaseModel):
     sin_calcular: int
 
 
+class RangoNotas(BaseModel):
+    rango: str
+    estudiantes: int
+
+
 class DashboardOut(BaseModel):
     total_estudiantes: int
     evaluados: int
@@ -188,6 +201,8 @@ class DashboardOut(BaseModel):
     sin_calcular: int
     porcentajes: dict[str, float]
     aulas: list[ResumenAula]
+    asistencia_pct: float | None = None
+    distribucion_notas: list[RangoNotas] = []
 
 
 class AlertaOut(BaseModel):
@@ -204,16 +219,65 @@ class AlertaOut(BaseModel):
     fecha: datetime
 
 
+MSG_ACUERDOS = "Complete la descripción de los acuerdos antes de guardar"
+EstadoActa = Literal["En Seguimiento", "Cumplido"]
+
+
 class ActaIn(BaseModel):
     estudiante_id: int
     fecha: date
-    acuerdos: str = Field(min_length=3, max_length=1000)
+    acuerdos: str = Field(default="", max_length=1000, validate_default=True)
     compromisos: str | None = Field(default=None, max_length=1000)
+    estado: EstadoActa = "En Seguimiento"
+
+    @field_validator("acuerdos", mode="before")
+    @classmethod
+    def _acuerdos(cls, v):
+        limpio = " ".join(v.split()) if isinstance(v, str) else ""
+        if len(limpio) < 3:
+            raise ValueError(MSG_ACUERDOS)
+        return limpio
 
 
-class ActaOut(ActaIn):
+class ActaOut(BaseModel):
     id: int
+    estudiante_id: int
     tutor_id: int
+    fecha: date
+    acuerdos: str
+    compromisos: str | None = None
+    estado: str
+
+
+class ActaEstadoIn(BaseModel):
+    estado: EstadoActa
+
+
+class TareaOut(BaseModel):
+    id: int
+    estudiante_id: int
+    curso_id: int
+    curso: str | None = None
+    titulo: str
+    fecha_entrega: date
+    entregada: bool
+    dias_restantes: int
+
+
+class TareaEntregaIn(BaseModel):
+    entregada: bool
+
+
+class AvisoOut(BaseModel):
+    """RF-11 · Aviso preventivo al apoderado (evaluación o tarea en los próximos 8 días)."""
+
+    tipo: Literal["evaluacion", "tarea"]
+    estudiante_id: int
+    estudiante: str
+    titulo: str
+    fecha: date
+    dias_restantes: int
+    mensaje: str
 
 
 class EventoIn(BaseModel):
@@ -228,9 +292,25 @@ class EventoOut(EventoIn):
     dias_restantes: int | None = None
 
 
+MSG_UMBRAL = "El umbral debe ser un valor decimal entre 0.0 y 1.0"
+
+
 class ConfigRiesgoIO(BaseModel):
-    umbral_amarillo: float = Field(ge=0, le=1)
-    umbral_rojo: float = Field(ge=0, le=1)
+    umbral_amarillo: float
+    umbral_rojo: float
+
+    @field_validator("umbral_amarillo", "umbral_rojo", mode="before")
+    @classmethod
+    def _rango(cls, v):
+        if isinstance(v, bool):
+            raise ValueError(MSG_UMBRAL)
+        try:
+            numero = float(v)
+        except (TypeError, ValueError):
+            raise ValueError(MSG_UMBRAL) from None
+        if not 0.0 <= numero <= 1.0:
+            raise ValueError(MSG_UMBRAL)
+        return numero
 
     @model_validator(mode="after")
     def validar(self) -> "ConfigRiesgoIO":
