@@ -1,5 +1,7 @@
 """Aulas, estudiantes (HU02: registro, consulta y edición) y ficha académica."""
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session, func, select
 
@@ -10,7 +12,9 @@ from app.schemas import (
     ApoderadoOut, AulaOut, ConductaOut, CursoOut, EstudianteIn, EstudianteOut, EstudianteUpdate, FichaEstudiante,
     NotaOut, PautaOut, PrediccionOut,
 )
-from app.services.acceso import aulas_visibles, auditar, estudiantes_query, obtener_estudiante, verificar_aula
+from app.services.acceso import (
+    aulas_visibles, auditar, estudiantes_query, obtener_estudiante, obtener_estudiante_editable, verificar_aula,
+)
 from app.services.prediccion import ultima_prediccion, ultimas_predicciones
 
 router = APIRouter(tags=["estudiantes"])
@@ -115,7 +119,7 @@ def editar_estudiante(
     user: User = Depends(require_role(Rol.director, Rol.analista, Rol.tutor)),
     session: Session = Depends(get_session),
 ):
-    est = obtener_estudiante(session, user, estudiante_id)
+    est = obtener_estudiante_editable(session, user, estudiante_id)
     if user.rol == Rol.tutor and (data.aula_id != est.aula_id or data.apoderado_id != est.apoderado_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "El tutor solo puede corregir nombres y apellidos")
     _validar_relaciones(session, data)
@@ -148,7 +152,8 @@ def ficha(estudiante_id: int, user: User = Depends(get_current_user), session: S
         .where(Asistencia.estudiante_id == est.id, Asistencia.presente == False)  # noqa: E712
     ).one()
     conducta = session.exec(select(Conducta).where(Conducta.estudiante_id == est.id).order_by(Conducta.bimestre)).all()
-    tareas = list(session.exec(select(Tarea.entregada).where(Tarea.estudiante_id == est.id)))
+    tareas = list(session.exec(select(Tarea.entregada).where(
+        Tarea.estudiante_id == est.id, Tarea.fecha_entrega <= date.today())))
     pred = ultima_prediccion(session, est.id)
     pautas = session.exec(select(Pauta).where(Pauta.prediccion_id == pred.id)).all() if pred else []
 
