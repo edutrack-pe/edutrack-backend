@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
@@ -42,6 +43,17 @@ async def conflicto_de_integridad(_: Request, exc: IntegrityError) -> JSONRespon
     logger.warning("Violación de integridad: %s", exc.orig)
     return JSONResponse(status_code=status.HTTP_409_CONFLICT,
                         content={"detail": "El registro ya existe o hace referencia a datos inexistentes"})
+
+
+@app.exception_handler(RequestValidationError)
+async def datos_invalidos(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 con el mismo formato de FastAPI, pero los mensajes de negocio llegan sin el prefijo «Value error, »."""
+    errores = [
+        {"loc": list(e.get("loc", ())), "msg": str(e.get("msg", "")).removeprefix("Value error, "),
+         "type": e.get("type", "")}
+        for e in exc.errors()
+    ]
+    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content={"detail": errores})
 
 
 @app.exception_handler(Exception)
