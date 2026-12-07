@@ -50,6 +50,19 @@ def obtener_estudiante(session: Session, user: User, estudiante_id: int) -> Estu
     return est
 
 
+MSG_FUERA_DE_TUTORIA = "No tiene permisos para modificar alumnos fuera de su tutoría"
+
+
+def obtener_estudiante_editable(session: Session, user: User, estudiante_id: int) -> Estudiante:
+    """Como `obtener_estudiante`, pero para modificaciones: el tutor recibe el mensaje del escenario RF-02."""
+    try:
+        return obtener_estudiante(session, user, estudiante_id)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_403_FORBIDDEN and user.rol == Rol.tutor:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, MSG_FUERA_DE_TUTORIA) from None
+        raise
+
+
 def verificar_aula(session: Session, user: User, aula_id: int) -> Aula:
     aula = session.get(Aula, aula_id)
     if not aula:

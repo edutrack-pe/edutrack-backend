@@ -159,6 +159,7 @@ class ActaTutoria(SQLModel, table=True):
     fecha: date
     acuerdos: str = Field(max_length=1000)
     compromisos: str | None = Field(default=None, max_length=1000)
+    estado: str = Field(default="En Seguimiento", max_length=20)  # «En Seguimiento» o «Cumplido» (RF-08)
 
 
 class EventoCalendario(SQLModel, table=True):
